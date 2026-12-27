@@ -1,4 +1,3 @@
-
 """
 Interfaz Streamlit para el corrector de demostraciones matemáticas.
 Incluye reprocesamiento de fallidos sin perder resultados válidos.
