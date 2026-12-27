@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.env
+.streamlit/secrets.toml
+*.pdf
+!docs/*.pdf
+.DS_Store
+.idea/
+.vscode/
+*.lean
+.lake/
