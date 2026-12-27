@@ -1,0 +1,11 @@
+# === Interfaz ===
+streamlit>=1.40.0
+
+# === LLM (API gratuita de Groq) ===
+groq>=0.9.0
+
+# === Lectura de PDFs ===
+PyMuPDF>=1.24.0
+
+# === Generación del PDF de reporte ===
+reportlab>=4.0.0
