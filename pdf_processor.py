@@ -21,8 +21,8 @@ def extract_pages(pdf_path: str, vision_threshold: int = 50, dpi: int = 200) -> 
     Devuelve una lista de páginas. Cada página es un dict:
       {
         "page_num": int,
-        "text": str,               # texto seleccionable (puede ser "")
-        "images_b64": list[str],   # imágenes base64 si el texto es escaso
+        "text": str,
+        "images_b64": list[str],
       }
     """
     doc = fitz.open(pdf_path)
@@ -35,11 +35,13 @@ def extract_pages(pdf_path: str, vision_threshold: int = 50, dpi: int = 200) -> 
                 pix = page.get_pixmap(dpi=dpi)
                 img_bytes = pix.tobytes("png")
                 images_b64.append(base64.b64encode(img_bytes).decode("ascii"))
-            pages.append({
-                "page_num": i + 1,
-                "text": text,
-                "images_b64": images_b64,
-            })
+            pages.append(
+                {
+                    "page_num": i + 1,
+                    "text": text,
+                    "images_b64": images_b64,
+                }
+            )
     finally:
         doc.close()
     return pages
@@ -64,10 +66,12 @@ def transcribe_with_vision(images_b64: list[str], groq_client: Any) -> str:
         return ""
     content: list[dict] = [{"type": "text", "text": VISION_PROMPT}]
     for img in images_b64:
-        content.append({
-            "type": "image_url",
-            "image_url": {"url": f"data:image/png;base64,{img}"},
-        })
+        content.append(
+            {
+                "type": "image_url",
+                "image_url": {"url": f"data:image/png;base64,{img}"},
+            }
+        )
     try:
         response = groq_client.chat.completions.create(
             model=VISION_MODEL,
@@ -131,7 +135,9 @@ def _split_by_regex(text: str, pattern: re.Pattern) -> list[dict]:
     return problems
 
 
-def _segment_with_llm(text: str, groq_client: Any, chunk_size: int = 12000) -> list[dict]:
+def _segment_with_llm(
+    text: str, groq_client: Any, chunk_size: int = 12000
+) -> list[dict]:
     """Fallback: pide al LLM que divida el texto en problemas."""
     problems: list[dict] = []
     next_id = 1
@@ -155,16 +161,20 @@ def _segment_with_llm(text: str, groq_client: Any, chunk_size: int = 12000) -> l
             data = json.loads(response.choices[0].message.content)
             batch = data.get("problems", [])
             for p in batch:
-                problems.append({
-                    "id": next_id,
-                    "content": str(p.get("content", "")).strip(),
-                })
+                problems.append(
+                    {
+                        "id": next_id,
+                        "content": str(p.get("content", "")).strip(),
+                    }
+                )
                 next_id += 1
         except Exception as exc:  # noqa: BLE001
-            problems.append({
-                "id": next_id,
-                "content": f"[ERROR_SEGMENTACION: {exc}]\n{chunk[:500]}",
-            })
+            problems.append(
+                {
+                    "id": next_id,
+                    "content": f"[ERROR_SEGMENTACION: {exc}]\n{chunk[:500]}",
+                }
+            )
             next_id += 1
     return problems
 
@@ -172,9 +182,9 @@ def _segment_with_llm(text: str, groq_client: Any, chunk_size: int = 12000) -> l
 def segment_problems(text: str, groq_client: Any) -> list[dict]:
     """
     Segmentación híbrida:
-      1) Busca encabezados 'Problema N' / 'Ejercicio N' / 'Pregunta N'.
-      2) Si no hay suficientes, prueba con encabezados numéricos '1. '.
-      3) Si aún falla, delega en el LLM.
+      1) Encabezados 'Problema N' / 'Ejercicio N' / 'Pregunta N'.
+      2) Si no hay suficientes, encabezados numéricos '1. '.
+      3) Si aún falla, fallback LLM.
     """
     problems = _split_by_regex(text, _PROBLEM_HEADER)
     if len(problems) >= 5:
@@ -188,7 +198,7 @@ def segment_problems(text: str, groq_client: Any) -> list[dict]:
 
 
 def _dedupe_ids(problems: list[dict]) -> list[dict]:
-    """Garantiza IDs únicos (por si el PDF repite numeración entre secciones)."""
+    """Garantiza IDs únicos por si el PDF repite numeración entre secciones."""
     seen: set[int] = set()
     out: list[dict] = []
     next_free = 1
@@ -201,3 +211,34 @@ def _dedupe_ids(problems: list[dict]) -> list[dict]:
         seen.add(pid)
         out.append({"id": pid, "content": p["content"]})
     return out
+
+
+# --------------------------------------------------------------------------- #
+# 5. Truncado para presupuesto de tokens (usado por groq_evaluator)
+# --------------------------------------------------------------------------- #
+
+CHARS_PER_TOKEN = 3.0
+
+
+def truncate_for_budget(
+    content: str,
+    max_tokens: int,
+    chars_per_token: float = CHARS_PER_TOKEN,
+) -> tuple[str, bool]:
+    """
+    Trunca el contenido a un máximo estimado de tokens.
+    Preserva el inicio (enunciado) y el final (conclusión/QED).
+    Retorna (contenido_truncado, fue_truncado).
+    """
+    max_chars = int(max_tokens * chars_per_token)
+    if len(content) <= max_chars:
+        return content, False
+
+    marker = "\n\n[... CONTENIDO TRUNCADO POR LÍMITE DE TOKENS ...]\n\n"
+    available = max_chars - len(marker)
+    if available < 200:
+        return content[:max_chars], True
+
+    head_chars = int(available * 0.65)
+    tail_chars = available - head_chars
+    return content[:head_chars] + marker + content[-tail_chars:], True
